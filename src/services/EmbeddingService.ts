@@ -53,6 +53,10 @@ export class EmbeddingService {
             if (await this.app.vault.adapter.exists(cacheFile)) {
                 const data = await this.app.vault.adapter.read(cacheFile);
                 this.embeddingCache = JSON.parse(data);
+                // An interrupted generation cannot still be processing after a restart.
+                for (const file of Object.values(this.embeddingCache.files)) {
+                    if (file.status === 'processing') file.status = 'modified';
+                }
             }
         } catch (error) {
             console.error('Failed to load embedding cache:', error);
@@ -77,6 +81,11 @@ export class EmbeddingService {
         
         if (!cached) {
             return 'new';
+        }
+
+        if (cached.status === 'processing') return 'processing';
+        if (cached.status === 'modified' || !this.embeddingCache.embeddings[file.path]) {
+            return 'modified';
         }
         
         if (file.stat.mtime > cached.embeddingGenerated) {
@@ -216,10 +225,9 @@ export class EmbeddingService {
             if (onStatusUpdate) onStatusUpdate();
             
             try {
-                const content = await this.app.vault.read(file);
                 const cleanedText = this.embedTitlesOnly
                     ? file.basename
-                    : this.extractHeadingsAndFirstWords(content);
+                    : this.extractHeadingsAndFirstWords(await this.app.vault.read(file));
                 
                 console.debug(`[Embedding] Processing ${file.path}, text length: ${cleanedText.length}`);
                 
@@ -345,7 +353,9 @@ export class EmbeddingService {
             }
 
             const data = response.json;
-            if (!data || !Array.isArray(data.embeddings)) {
+            if (!data || !Array.isArray(data.embeddings) || data.embeddings.length !== inputs.length ||
+                !data.embeddings.every((vec: unknown) => Array.isArray(vec) && vec.length > 0 &&
+                    vec.every((value: unknown) => typeof value === 'number' && Number.isFinite(value)))) {
                 throw new Error('Ollama returned invalid response - make sure the model is pulled');
             }
 

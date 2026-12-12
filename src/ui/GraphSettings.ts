@@ -22,6 +22,7 @@ export class CombinedSettingTab extends PluginSettingTab {
     display(): void {
         const { containerEl } = this;
         containerEl.empty();
+        containerEl.addClass('graphene-settings');
 
         // Embedding Settings Section
         new Setting(containerEl).setName("Embedding").setHeading();
@@ -128,12 +129,13 @@ export class CombinedSettingTab extends PluginSettingTab {
 
         new Setting(containerEl)
             .setName('Embed titles only')
-            .setDesc('Generate embeddings from note titles only, ignoring their content.')
+            .setDesc('Generate embeddings from note titles only. Changing this clears existing embeddings so they can be regenerated.')
             .addToggle(toggle => toggle
                 .setValue(this.plugin.settings.embedTitlesOnly ?? false)
                 .onChange(async (value) => {
                     this.plugin.settings.embedTitlesOnly = value;
                     await this.plugin.saveSettings();
+                    await this.plugin.clearAllEmbeddings();
                     // Refresh to gray out / re-enable the content-based options
                     this.display();
                 }));
